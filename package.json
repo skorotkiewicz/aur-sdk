@@ -1,6 +1,6 @@
 {
   "name": "aur-maintainer-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A TypeScript SDK for Arch User Repository package queries, comments, and maintainer actions.",
   "type": "module",
   "engines": {
