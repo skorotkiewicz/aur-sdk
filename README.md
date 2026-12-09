@@ -1,18 +1,28 @@
 # AUR Maintainer SDK
 
-A standalone, ESM-only TypeScript library for the [Arch User Repository](https://aur.archlinux.org). Requires Node.js 22 or later. This project is independent of Arch Linux and is not published to npm yet.
+A standalone, ESM-only TypeScript library for the [Arch User Repository](https://aur.archlinux.org). Requires Node.js 22 or later. This project is independent of Arch Linux.
 
-## Build and install locally
+[![View source on GitHub](https://img.shields.io/badge/GitHub-aur--sdk-181717?style=flat-square&logo=github)](https://github.com/skorotkiewicz/aur-sdk)
+[![Published npm version](https://img.shields.io/npm/v/aur-maintainer-sdk?style=flat-square&logo=npm&label=npm&color=CB3837)](https://www.npmjs.com/package/aur-maintainer-sdk)
+
+## Install from npm
+
+```sh
+npm install aur-maintainer-sdk
+```
+
+## Build from source
 
 From the `aur-sdk` directory:
 
 ```sh
+git clone https://github.com/skorotkiewicz/aur-sdk && cd aur-sdk
 npm ci
 npm test
 npm pack
 ```
 
-Then, from your application, run `npm install /path/to/aur-maintainer-sdk-0.1.0.tgz`. Use `npm run format` to format the SDK source. The SDK has its own dependencies and does not change AUR Inbox.
+Then, from your application, run `npm install /path/to/aur-maintainer-sdk-0.1.0.tgz`. Use `npm run format` to format the SDK source.
 
 ## Public lookup
 
