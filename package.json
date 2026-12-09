@@ -42,5 +42,12 @@
     "@types/node": "^22.20.7",
     "prettier": "^3.10.2",
     "typescript": "~6.0.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skorotkiewicz/aur-sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/skorotkiewicz/aur-sdk/issues"
   }
 }
