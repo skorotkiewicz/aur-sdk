@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# npmcn - check npm package name availability by publishing a name-check prerelease.
+# Only a real publish triggers the registry's name-similarity check, dry-run does not:
+# https://github.com/npm/cli/issues/9188
+#
+# Usage:
+#   npmcn <name>          create ./<name>/ with package.json, run npm pkg set name=<name>
+#   npmcn publish [args]  inside that dir: npm publish --access public --tag name-check [args]
+
+set -euo pipefail
+
+PLACEHOLDER_VERSION="0.0.0-name-check.0"
+
+if [ -t 1 ]; then
+  G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; B=$'\033[1m'; N=$'\033[0m'
+else
+  G=""; R=""; Y=""; B=""; N=""
+fi
+
+die() { printf '%s\n' "${R}error:${N} $*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+npmcn - npm name availability checker via a name-check prerelease
+
+  npmcn <name>          create ./<name>/ + package.json (npm pkg set name=<name>)
+  npmcn publish [args]  npm publish --access public --tag name-check [args]
+
+Examples:
+  npmcn new-our-package
+  cd new-our-package && npmcn publish
+  npmcn publish --dry-run          # pack only, NOT an availability verdict
+  npmcn publish --otp=123456       # extra args are passed to npm publish
+
+A successful publish means the name was free and is now yours.
+The 'latest' tag stays untouched, so plain 'npm install <name>' won't get the placeholder.
+Why: https://github.com/npm/cli/issues/9188
+EOF
+}
+
+command -v npm >/dev/null 2>&1 || die "npm not found in PATH"
+[ $# -ge 1 ] || { usage; exit 1; }
+
+case "$1" in
+  -h|--help|help)
+    usage
+    ;;
+
+  publish)
+    shift
+    [ -f package.json ] || die "no package.json here; cd into the dir created by 'npmcn <name>' first"
+
+    name=$(npm pkg get name 2>/dev/null | tr -d '"') || true
+    [ -n "${name:-}" ] && [ "$name" != "undefined" ] || die "package.json has no name; run: npm pkg set name=<name>"
+    version=$(npm pkg get version 2>/dev/null | tr -d '"') || true
+
+    case "${version:-}" in
+      0.0.0-name-check.*) : ;;
+      *) printf '%s\n' "${Y}warning:${N} version is '${version:-unset}', expected $PLACEHOLDER_VERSION" >&2 ;;
+    esac
+
+    dry=0
+    for a in "$@"; do
+      if [ "$a" = "--dry-run" ]; then dry=1; fi
+    done
+
+    printf '%s\n' "${B}publishing${N} $name@${version:-?} (tag: name-check)"
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+
+    if npm publish --access public --tag name-check "$@" 2>&1 | tee "$log"; then
+      if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "${G}DRY RUN OK:${N} tarball builds, but availability is NOT verified (registry checks run only on real publish)."
+      else
+        printf '%s\n' "${G}AVAILABLE:${N} '$name' was free and is now yours ($version, tag: name-check)."
+        printf '%s\n' "Optional: npm deprecate \"$name@$version\" \"name-check placeholder\""
+      fi
+    else
+      rc=${PIPESTATUS[0]}
+      printf '\n'
+      if grep -q "ENEEDAUTH\|E401\|need auth" "$log"; then
+        printf '%s\n' "${Y}AUTH NEEDED:${N} run 'npm login' first, then retry. No verdict yet."
+      elif grep -q "EOTP\|one-time password" "$log"; then
+        printf '%s\n' "${Y}OTP NEEDED:${N} retry with: npmcn publish --otp=<code>. No verdict yet."
+      elif grep -qi "previously published" "$log"; then
+        printf '%s\n' "${Y}ALREADY PUBLISHED:${N} $name@$version already exists. If it is yours, you already own the name."
+        printf '%s\n' "Bump with: npm version prerelease --preid=name-check"
+      elif grep -qi "too similar" "$log"; then
+        printf '%s\n' "${R}NOT AVAILABLE:${N} '$name' is blocked: too similar to an existing package."
+      elif grep -q "E403\|403 Forbidden" "$log"; then
+        printf '%s\n' "${R}NOT AVAILABLE:${N} '$name' is taken (or otherwise blocked by the registry)."
+      elif grep -q "E404\|404 Not Found" "$log"; then
+        printf '%s\n' "${R}NOT AVAILABLE:${N} registry returned 404 (unknown scope or blocked name)."
+      else
+        printf '%s\n' "${R}PUBLISH FAILED:${N} see npm output above (network, auth or name conflict). No verdict."
+      fi
+      exit "$rc"
+    fi
+    ;;
+
+  -*)
+    die "unknown option: $1 (see npmcn --help)"
+    ;;
+
+  *)
+    name=$1
+    # Basic sanity only; the registry does authoritative validation at publish time.
+    [ "${#name}" -le 214 ] || die "name too long (max 214 chars)"
+    if ! [[ "$name" =~ ^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$ ]]; then
+      die "invalid npm name: '$name' (lowercase, url-safe, no leading . or _)"
+    fi
+    if [ -e "$name/package.json" ]; then
+      die "'$name/package.json' already exists, refusing to overwrite"
+    fi
+
+    mkdir -p "$name"
+    cat > "$name/package.json" <<EOF
+{
+  "name": "$name",
+  "version": "$PLACEHOLDER_VERSION",
+  "description": "Initial name-check prerelease",
+  "license": "MIT",
+  "files": [
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "name-check",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
+EOF
+    cat > "$name/README.md" <<EOF
+# $name
+
+Initial name-check prerelease. This placeholder exists to claim/verify the name on npm.
+See https://github.com/npm/cli/issues/9188
+EOF
+
+    if ! (cd "$name" && npm pkg set name="$name"); then
+      printf '%s\n' "${Y}warning:${N} 'npm pkg set' failed (old npm?); package.json was already written with the name" >&2
+    fi
+
+    printf '%s\n' "${G}created${N} $name/package.json (name=$name, version=$PLACEHOLDER_VERSION)"
+    printf '%s\n' "next: cd $name && npmcn publish"
+    ;;
+esac

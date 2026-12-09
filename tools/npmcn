@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# npmcn - claim/check an npm package name with a "name-check" prerelease.
+#
+#   npmcn "new-our-package"   -> creates ./new-our-package/ with package.json + README.md
+#   npmcn publish             -> (inside that dir) npm publish --access public --tag name-check
+#
+# Why: https://github.com/npm/cli/issues/9188
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  npmcn <package-name>   Create <package-name>/ with a name-check package.json
+  npmcn publish          Publish the current dir with --access public --tag name-check
+  npmcn -h | --help      Show this help
+EOF
+}
+
+die() { echo "npmcn: $*" >&2; exit 1; }
+
+command -v npm >/dev/null 2>&1 || die "npm not found in PATH"
+
+[ $# -ge 1 ] || { usage; exit 1; }
+
+case "$1" in
+  -h|--help)
+    usage
+    ;;
+
+  publish)
+    [ -f package.json ] || die "no package.json here; run inside the generated directory"
+    shift
+    npm publish --access public --tag name-check "$@"
+    ;;
+
+  *)
+    name="$1"
+
+    # npm name rules (simplified): lowercase, url-safe, optional @scope/
+    if ! [[ "$name" =~ ^(@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*$ ]]; then
+      die "invalid npm package name: '$name'"
+    fi
+    [ "${#name}" -le 214 ] || die "name longer than 214 characters"
+
+    [ ! -e "$name" ] || die "'$name' already exists"
+    mkdir -p "$name"
+    cd "$name"
+
+    cat > package.json <<'EOF'
+{
+  "name": "your-candidate-name",
+  "version": "0.0.0-name-check.0",
+  "description": "Initial name-check prerelease",
+  "license": "MIT",
+  "files": [
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "tag": "name-check",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
+EOF
+
+    npm pkg set name="$name" >/dev/null
+
+    printf '# %s\n\nInitial name-check prerelease.\n' "$name" > README.md
+
+    echo "Created $name/"
+    echo "Next:"
+    echo "  cd $name && npmcn publish"
+    ;;
+esac
